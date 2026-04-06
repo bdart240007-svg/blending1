@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <title>제과 마스터: 실전 블렌딩법 (양손 비비기 모드)</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no, maximum-scale=1.0">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
+    <style>
+        :root { --flour: #fffef0; --butter: #ffd600; --crumble: #f4e1a1; }
+        body { background: #fdf5e6; font-family: 'Malgun Gothic', sans-serif; display: flex; flex-direction: column; align-items: center; margin: 0; height: 100vh; overflow: hidden; touch-action: none; cursor: none; }
+        
+        #top-panel { width: 92%; max-width: 600px; background: #fff; padding: 15px; border-radius: 20px; box-shadow: 0 4px 15px rgba(0,0,0,0.1); margin-top: 15px; display: flex; justify-content: space-between; align-items: center; z-index: 100; }
+        #step-timer { font-size: 24px; font-weight: bold; color: #d32f2f; background: #ffebee; padding: 8px 20px; border-radius: 12px; border: 2px solid #ffcdd2; min-width: 100px; text-align: center; }
+
+        #game-container { position: relative; width: 95%; max-width: 900px; height: 50vh; display: flex; margin-top: 15px; gap: 15px; }
+        #inventory { width: 110px; background: #efebe9; border-radius: 20px; display: flex; flex-direction: column; align-items: center; padding: 20px 5px; gap: 15px; border: 4px solid #d7ccc8; }
+        .ing-item { width: 80px; height: 80px; background: #fff; border-radius: 15px; display: flex; flex-direction: column; align-items: center; justify-content: center; opacity: 0.3; transition: 0.3s; border: 3px solid transparent; }
+        .active-target { opacity: 1; border-color: #ff9800; transform: scale(1.05); cursor: pointer; background: #fffde7; animation: pulse 1.2s infinite; }
+        @keyframes pulse { 50% { border-color: #fbc02d; } }
+        .ing-item i { font-size: 30px; color: #8d6e63; }
+        .ing-item span { font-size: 11px; font-weight: bold; color: #5d4037; margin-top: 5px; }
+
+        #work-area { flex: 1; position: relative; display: flex; justify-content: center; align-items: center; background: #fff; border-radius: 30px; border: 6px solid #d7ccc8; overflow: hidden; box-shadow: 0 10px 30px rgba(0,0,0,0.1); }
+        #bowl { width: 90%; padding-bottom: 90%; height: 0; background: #e0e0e0; border-radius: 50%; border: 15px solid #9e9e9e; position: relative; overflow: hidden; box-shadow: inset 0 0 50px rgba(0,0,0,0.2); }
+        #dough { position: absolute; bottom: 0; width: 100%; height: 35%; background: var(--flour); border-radius: 50% 50% 0 0; }
+        
+        .cursor-layer { position: fixed; pointer-events: none; z-index: 1000; display: none; transform: translate(-50%, -50%); transition: transform 0.05s; }
+        .scraper { width: 65px; height: 45px; background: #81d4fa; border: 3px solid #0277bd; border-radius: 5px 5px 3px 3px; border-bottom: 8px solid #01579b; }
+        .hand-icon { font-size: 60px; color: #ffccbc; filter: drop-shadow(3px 3px 5px rgba(0,0,0,0.3)); }
+
+        .gauge-group { width: 92%; max-width: 600px; margin-top: 20px; background: #fff; padding: 20px; border-radius: 20px; box-shadow: 0 4px 15px rgba(0,0,0,0.1); }
+        .bar-label { font-size: 14px; font-weight: bold; margin-bottom: 8px; color: #5d4037; display: flex; justify-content: space-between; }
+        .bar-bg { width: 100%; height: 24px; background: #eee; border-radius: 12px; overflow: hidden; border: 1px solid #ccc; margin-bottom: 10px; }
+        #prog-bar { width: 0%; height: 100%; background: linear-gradient(90deg, #5d4037, #3e2723); }
+        #risk-bar { width: 0%; height: 100%; background: #f44336; }
+        
+        canvas { position: absolute; top: 0; left: 0; width: 100%; height: 100%; z-index: 500; touch-action: none; }
+    </style>
+</head>
+<body>
+
+<div id="cursor1" class="cursor-layer"></div>
+<div id="cursor2" class="cursor-layer"></div>
+
+<div id="top-panel">
+    <div id="msg">👨‍🍳 <b>블렌딩법 실습:</b> 가루분을 투입하세요!</div>
+    <div id="step-timer">05:00</div>
+</div>
+
+<div id="game-container">
+    <div id="inventory">
+        <div class="ing-item active-target" id="item-flour"><i class="fas fa-bread-slice"></i><span>가루분</span></div>
+        <div class="ing-item" id="item-butter"><i class="fas fa-cheese"></i><span>버터</span></div>
+        <div class="ing-item" id="item-liquid"><i class="fas fa-wine-glass-alt"></i><span>액체/설탕</span></div>
+    </div>
+    <div id="work-area">
+        <div id="bowl"><div id="dough"></div></div>
+        <canvas id="mixingCanvas"></canvas>
+    </div>
+</div>
+
+<div class="gauge-group">
+    <div class="bar-label"><span>✨ 공정 완수도 (정교한 조작 필요)</span><span id="prog-val">0%</span></div>
+    <div class="bar-bg"><div id="prog-bar"></div></div>
+    <div id="risk-label-container" class="bar-label" style="display:none; color:#f44336;"><span id="risk-text">⚠️ 글루텐 형성 주의 (과도한 비비기 금지)</span></div>
+    <div id="risk-area" class="bar-bg" style="display:none;"><div id="risk-bar"></div></div>
+</div>
+
+<script>
+    const cursor1 = document.getElementById('cursor1');
+    const cursor2 = document.getElementById('cursor2');
+    const canvas = document.getElementById('mixingCanvas');
+    const dough = document.getElementById('dough');
+    const msg = document.getElementById('msg');
+    const progBar = document.getElementById('prog-bar');
+    const riskBar = document.getElementById('risk-bar');
+    
+    let step = 0, progress = 0, risk = 0, timeLeft = 300, gameActive = false;
+    let pointers = new Map(); 
+    let timerInterval = null;
+
+    const sequence = ['flour', 'butter', 'liquid'];
+
+    function init() {
+        const rect = canvas.parentNode.getBoundingClientRect();
+        canvas.width = rect.width; canvas.height = rect.height;
+    }
+    window.onload = init; window.onresize = init;
+
+    function updateCursorIcons() {
+        if (step === 1) {
+            cursor1.innerHTML = '<div class="scraper"></div>';
+            cursor2.style.display = 'none';
+        } else if (step === 2) {
+            cursor1.innerHTML = '<div class="hand-icon"><i class="fas fa-hand-paper"></i></div>';
+            cursor2.innerHTML = '<div class="hand-icon"><i class="fas fa-hand-paper" style="transform:scaleX(-1)"></i></div>';
+        } else {
+            cursor1.innerHTML = '<i class="fas fa-mouse-pointer" style="font-size:24px; color:#5d4037;"></i>';
+        }
+    }
+
+    document.querySelectorAll('.ing-item').forEach(item => {
+        item.addEventListener('click', () => {
+            const type = item.id.split('-')[1];
+            if(sequence[step] === type && !gameActive) startStep(type);
+        });
+    });
+
+    function startStep(type) {
+        gameActive = true; progress = 0; 
+        updateCursorIcons();
+        document.querySelectorAll('.ing-item').forEach(i => i.classList.remove('active-target'));
+        
+        if(type === 'flour') {
+            msg.innerHTML = "🍞 <b>가루 펴기:</b> 좌우 수평으로 넓게 밀어주세요!";
+        } else if(type === 'butter') {
+            msg.innerHTML = "🌀 <b>스크래퍼 다지기:</b> 위아래 수직으로 다져 소보로를 만드세요!";
+        } else if(type === 'liquid') {
+            document.getElementById('risk-label-container').style.display = 'flex';
+            document.getElementById('risk-area').style.display = 'block';
+            msg.innerHTML = "👐 <b>양손 비비기:</b> 양손가락을 모두 사용하여 가볍게 비비세요!";
+        }
+        
+        if(!timerInterval) {
+            timerInterval = setInterval(() => {
+                timeLeft--;
+                const min = Math.floor(timeLeft / 60);
+                const sec = timeLeft % 60;
+                document.getElementById('step-timer').innerText = `${String(min).padStart(2, '0')}:${String(sec).padStart(2, '0')}`;
+                if(timeLeft <= 0) endGame(false, "제한 시간 초과!");
+            }, 1000);
+        }
+    }
+
+    canvas.addEventListener('pointerdown', (e) => { 
+        if(!gameActive) return;
+        pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        const keys = Array.from(pointers.keys());
+        if(keys.indexOf(e.pointerId) === 0) cursor1.style.display = 'block';
+        if(keys.indexOf(e.pointerId) === 1) cursor2.style.display = 'block';
+    });
+
+    canvas.addEventListener('pointermove', (e) => {
+        if(!gameActive || !pointers.has(e.pointerId)) return;
+        const rect = canvas.getBoundingClientRect();
+        const prev = pointers.get(e.pointerId);
+        const curr = { x: e.clientX, y: e.clientY };
+        
+        const keys = Array.from(pointers.keys());
+        if(keys[0] === e.pointerId) {
+            cursor1.style.left = curr.x + 'px'; cursor1.style.top = curr.y + 'px';
+        } else if(keys[1] === e.pointerId) {
+            cursor2.style.left = curr.x + 'px'; cursor2.style.top = curr.y + 'px';
+        }
+
+        const dx = curr.x - prev.x;
+        const dy = curr.y - prev.y;
+        const dist = Math.sqrt(dx*dx + dy*dy);
+
+        if (step === 0) { // 가루분: 수평 이동만
+            if (Math.abs(dx) > 10 && Math.abs(dy) < 15) progress += Math.abs(dx) * 0.05;
+        } 
+        else if (step === 1) { // 버터: 수직 다지기
+            if (Math.abs(dy) > 15 && Math.abs(dx) < 10) progress += Math.abs(dy) * 0.15;
+        } 
+        else if (step === 2) { // 양손 비비기
+            const localY = curr.y - rect.top;
+            // 상단에서 비비는 동작 인식
+            if (localY < canvas.height * 0.6 && Math.abs(dx) > 8) {
+                // 양손 보너스 적용
+                let multiplier = (pointers.size >= 2) ? 0.18 : 0.08;
+                progress += Math.abs(dx) * multiplier;
+                if (Math.abs(dx) > 45) risk += 1.5;
+                else risk -= 0.5;
+            }
+        }
+
+        pointers.set(e.pointerId, curr);
+        updateUI();
+    });
+
+    window.addEventListener('pointerup', (e) => { 
+        pointers.delete(e.pointerId);
+        cursor1.style.display = 'none';
+        cursor2.style.display = 'none';
+    });
+
+    function updateUI() {
+        if(risk < 0) risk = 0; if(progress > 100) progress = 100;
+        progBar.style.width = progress + '%';
+        document.getElementById('prog-val').innerText = Math.floor(progress) + '%';
+        riskBar.style.width = risk + '%';
+
+        if (step === 1) { // 소보로 입자 생성
+            let grainSize = progress * 0.18;
+            dough.style.backgroundColor = `hsl(45, ${15 + progress * 0.3}%, ${98 - progress * 0.05}%)`;
+            dough.style.backgroundImage = `radial-gradient(circle, #c4b38a ${grainSize}%, transparent ${grainSize + 3}%)`;
+            dough.style.backgroundSize = `${45 - progress * 0.2}px ${45 - progress * 0.2}px`;
+        } else if (step === 2) { // 팽창 억제 및 소보로 소멸 (Sanding 효과)
+            dough.style.height = "42%"; // 부피 고정 (블렌딩법 특징)
+            // 소보로 입자가 매끄러운 반죽으로 녹아드는 시각 효과
+            let opacity = Math.max(0, 1 - progress / 100);
+            dough.style.backgroundImage = `radial-gradient(circle, rgba(196,179,138,${opacity}) ${18}%, transparent ${21}%)`;
+            dough.style.filter = `blur(${Math.max(0, 1 - progress / 80)}px)`;
+        }
+
+        if(risk >= 100) endGame(false, "글루텐 과다 형성!");
+        if(progress >= 100) nextStep();
+    }
+
+    function nextStep() {
+        progress = 0; gameActive = false;
+        step++;
+        if(step >= sequence.length) endGame(true);
+        else {
+            const next = sequence[step];
+            document.getElementById(`item-${next}`).classList.add('active-target');
+            msg.innerHTML = `✅ 완료! 다음 <b>${next}</b>를 투입하세요.`;
+        }
+    }
+
+    function endGame(success, reason) {
+        gameActive = false; clearInterval(timerInterval);
+        if(success) {
+            alert(`🏆 [블렌딩 실습 성공]\n조직이 부드럽고 유연한 블렌딩법 반죽 완성!`);
+        } else {
+            alert(`❌ [실패]\n${reason}`);
+        }
+        location.reload();
+    }
+</script>
+</body>
+</html>
